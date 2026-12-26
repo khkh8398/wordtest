@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>영어 단어시험지 생성기</title>
+<meta name="description" content="영어 단어 목록으로 A4 단어시험지와 정답지 PDF를 만드는 도구">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6cdc4,#2b1613);--ink:light-dark(#26130f,#fbe9e4);--panel:light-dark(#fff6f3,#3b211c);--line:light-dark(#c98f83,#80554b);--red:light-dark(#c0122c,#ff8a8f);--btn:#c0122c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all}
+h1{font-size:clamp(28px,4vw,40px);font-weight:900;line-height:1.1;margin:0}
+p{margin:0}small{font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 11px;min-height:44px}
+button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer}
+button.main{background:var(--btn);border-color:var(--btn);color:#fff;font-weight:700}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+label{display:grid;gap:4px;font-size:14px;font-weight:700}label *{font-weight:400;font-size:16px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px clamp(20px,3vw,44px);max-width:1240px;margin:auto;padding:24px 16px 48px;align-items:start}
+form,.set{display:grid;gap:14px}
+#words{height:290px;resize:vertical;line-height:1.6;white-space:pre;overflow:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#warn{color:var(--red);font-size:14px;white-space:pre-line}
+.view{position:sticky;top:16px;display:grid;gap:12px}
+#paper{display:block;width:100%;height:auto;aspect-ratio:1680/2376;background:#fff;box-shadow:0 10px 0 -4px rgb(80 20 10/.18)}
+.bar{justify-content:space-between;align-items:center}
+@media(max-width:680px){main{grid-template-columns:minmax(0,1fr)}.view{position:static}}
+</style>
+<main>
+<form id="f">
+  <h1>영어 단어시험지 생성기</h1>
+  <label>단어 목록 (한 줄에 하나)<textarea id="words" spellcheck="false"></textarea></label>
+  <small>단어와 뜻을 띄어 쓰면 돼요. 빈칸 문항은 뒤에 <b>| 예문</b>을 붙이세요. 불규칙 변화는 예문에서 <b>*bought*</b>처럼 별표로 감싸면 돼요. 엑셀에서 두세 열을 복사해 붙여도 돼요.</small>
+  <p id="stat" role="status"></p>
+  <p id="warn"></p>
+  <div class="row"><button type="button" id="clear">목록 비우기</button><button type="button" id="sample">예시 단어 넣기</button><button type="button" id="undo" hidden>되돌리기</button></div>
+  <div class="two"><label>시험지 제목<input id="title" value="영어 단어시험"></label><label>범위·회차<input id="range" value="1주차 (예시)"></label></div>
+  <div class="three">
+    <label>영어→뜻<input id="n1" type="number" inputmode="numeric" min="0" max="200" value="10"></label>
+    <label>뜻→영어<input id="n2" type="number" inputmode="numeric" min="0" max="200" value="10"></label>
+    <label>빈칸<input id="n3" type="number" inputmode="numeric" min="0" max="200" value="5"></label>
+  </div>
+  <div class="two">
+    <label>난이도<select id="level"><option value="basic">기본반 (힌트 있음)</option><option value="adv">심화반 (힌트 없음)</option></select></label>
+    <label>시험지 종류<select id="forms"><option value="1">한 종류</option><option value="2">A형·B형 (순서 다름)</option></select></label>
+  </div>
+  <small>기본반은 뜻→영어와 빈칸에 첫 글자를, 빈칸에는 뜻도 보여 줘요.</small>
+</form>
+<section class="view" aria-label="미리보기">
+  <div class="row bar">
+    <div class="row"><button type="button" id="vq" aria-pressed="true">시험지</button><button type="button" id="va" aria-pressed="false">정답지</button></div>
+    <button type="button" id="mix">문제 다시 뽑기</button>
+  </div>
+  <canvas id="paper" width="1680" height="2376" role="img" aria-label="시험지 미리보기"></canvas>
+  <div class="row bar">
+    <div class="row"><button type="button" id="prev" aria-label="이전 쪽">이전</button><button type="button" id="next" aria-label="다음 쪽">다음</button></div>
+    <span id="pg"></span>
+  </div>
+  <div class="row"><button type="button" class="main" id="sq">시험지 PDF 저장</button><button type="button" class="main" id="sa">정답지 PDF 저장</button></div>
+  <p id="msg" role="status"></p>
+</section>
+</main>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), KEY='wordtest-v1', FIELDS=['words','title','range','n1','n2','n3','level','forms'];
+const SAMPLE=`arrive 도착하다 | The train will arrive at seven.
+borrow 빌리다 | Can I borrow your pencil?
+brave 용감한 | The brave boy saved his dog.
+careful 조심하는 | Be careful when you cross the street.
+choose 고르다 | You can *choose* one of these cards.
+decide 결정하다 | We decided to stay home.
+different 다른 | My sister and I like different music.
+early 일찍 | She gets up early every day.
+enough 충분한 | We have enough food for everyone.
+explain 설명하다 | The teacher explained the rule again.
+forget 잊다 | Don't forget your umbrella.
+famous 유명한 | This town is famous for its apples.
+habit 습관
+healthy 건강한
+hurry 서두르다
+important 중요한
+invite 초대하다
+join 가입하다, 함께하다
+language 언어
+lose 잃어버리다, 지다
+look for ~을 찾다 | He is *looking for* his glasses.
+neighbor 이웃
+popular 인기 있는
+prepare 준비하다
+quiet 조용한
+remember 기억하다
+save 구하다, 저축하다
+similar 비슷한
+special 특별한
+surprise 놀라게 하다`;
+let seed=Date.now()%1e9, page=0, ans=false, pages=[], old=null, timer, busy=false;
+
+/* 단어 목록 읽기 */
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function blank(word,sent){
+  let m=sent.match(/^(.*?)\*([^*]+)\*(.*)$/);
+  if(m)return{pre:m[1],ans:m[2].trim(),post:m[3]};
+  const w=esc(word), e=word.slice(-1), alts=[w+'(?:s|es|d|ed|ing)?'];
+  if(e==='e')alts.push(esc(word.slice(0,-1))+'ing');
+  if(e==='y')alts.push(esc(word.slice(0,-1))+'(?:ies|ied)');
+  if(/[b-df-hj-np-tvz]$/i.test(word))alts.push(w+e+'(?:ed|ing)');
+  m=sent.match(new RegExp('^(.*?)(?<![A-Za-z])('+alts.join('|')+')(?![A-Za-z])(.*)$','i'));
+  return m&&{pre:m[1],ans:m[2],post:m[3]};
+}
+function parse(text){
+  const list=[],bad=[],dup=[],nos=[],seen=new Set();
+  text.split(/\r?\n/).forEach((raw,i)=>{
+    const line=raw.trim(); if(!line)return;
+    let p=line.split(/\t|\|/).map(s=>s.trim()), en,ko,ex;
+    if(/[가-힣]/.test(p[0])){
+      const m=p[0].match(/^([A-Za-z][^가-힣~(]*?)\s*[-–:,=]?\s*([~(가-힣].*)$/);
+      if(m){en=m[1].trim();ko=m[2].trim();ex=p.slice(1).join(' ').trim();}
+    }else{en=p[0];ko=p[1];ex=p.slice(2).join(' ').trim();}
+    if(!en||!ko||!/[A-Za-z]/.test(en)){bad.push(i+1);return;}
+    const k=en.toLowerCase(); if(seen.has(k)){dup.push(en);return;} seen.add(k);
+    const b=ex?blank(en,ex):null; if(ex&&!b)nos.push(en);
+    list.push({en,ko,b});
+  });
+  return{list,bad,dup,nos};
+}
+
+/* 문제 뽑기 */
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(a,r){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const num=i=>Math.max(0,Math.min(200,parseInt($(i).value)||0));
+function pick(list){
+  const order=shuffle(list,rng(seed)), used=new Set(); let reuse=false;
+  const take=(n,pool)=>{
+    const fresh=pool.filter(w=>!used.has(w)), rest=pool.filter(w=>used.has(w)), out=[...fresh,...rest].slice(0,n);
+    if(out.length>fresh.length)reuse=true;
+    out.forEach(w=>used.add(w)); return out;
+  };
+  const c=take(num('n3'),order.filter(w=>w.b));
+  /* 예문이 있는 단어는 뒤로 미뤄 골고루 쓰이게 */
+  const a=take(num('n1'),order), b=take(num('n2'),order);
+  return{sets:[shuffle(a,rng(seed+1)),shuffle(b,rng(seed+2)),shuffle(c,rng(seed+3))],reuse};
+}
+
+/* 시험지 배치: 1680x2376 (A4) */
+const W=1680,H=2376,M=130,RED='#c8102e',INK='#161616',FF='"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+const mc=document.createElement('canvas').getContext('2d');
+const font=(s,b)=>`${b?700:400} ${s}px ${FF}`;
+const width=(t,s,b)=>{mc.font=font(s,b);return mc.measureText(t).width};
+function wrap(t,w,s){
+  const out=[];let cur='';
+  for(const word of t.split(/\s+/)){
+    let x=cur?cur+' '+word:word;
+    if(width(x,s)<=w){cur=x;continue}
+    if(cur)out.push(cur);
+    cur='';for(const ch of word){if(cur&&width(cur+ch,s)>w){out.push(cur);cur=''}cur+=ch}
+  }
+  if(cur)out.push(cur);return out.length?out:[''];
+}
+function build(sets,form,showAns){
+  const ps=[];let ops,y,no=1;const basic=$('level').value==='basic', total=sets.flat().length;
+  const T=(t,x,y,s,o={})=>ops.push({t,x,y,s,...o}), L=(x1,y1,x2,y2,w=2,c=INK)=>ops.push({x1,y1,x2,y2,w,c});
+  const add=()=>{ops=[];ps.push({ops,form});y=M};
+  add();
+  let ts=62;const title=$('title').value.trim()||'영어 단어시험';while(ts>30&&width(title,ts,1)>W-2*M-(form?170:0))ts-=2;
+  T(title,M,y+58,ts,{b:1}); if(form)T(form+'형',W-M,y+58,50,{b:1,r:1});
+  const sub=[$('range').value.trim(),basic?'기본반':'심화반',showAns?'정답지':''].filter(Boolean).join('  ·  ');
+  let ss=32;while(ss>18&&width(sub,ss)>W-2*M)ss-=1;
+  T(sub,M,y+118,ss,showAns?{c:RED}:{});
+  y+=150;L(M,y,W-M,y,6);
+  T('이름',M,y+66,34,{b:1});L(M+90,y+76,M+520,y+76);
+  T('날짜',M+580,y+66,34,{b:1});L(M+670,y+76,M+980,y+76);
+  T('점수',M+1040,y+66,34,{b:1});T('/ '+total,W-M,y+66,34,{r:1});
+  y+=130;
+  const need=h=>{if(y+h>H-M-50){add();return true}};
+  const head=(t,h)=>{need(h+100);y+=26;T(t,M,y+40,36,{b:1});y+=78};
+  const gap=70,cw=(W-2*M-gap)/2;
+  [0,1].forEach(k=>{
+    const set=sets[k];if(!set.length)return;
+    const rows=[];
+    set.forEach((w,i)=>{
+      const q=k?w.ko:w.en,a=k?w.en:w.ko,qw=k?cw*.46:cw*.4;
+      const c={ql:wrap(q,qw,34),al:wrap(a,cw-70-qw-24,32),qw,n:no++,first:k&&basic?w.en[0]:''};
+      c.h=Math.max(c.ql.length*44,c.al.length*42)+44;
+      if(i%2)rows[rows.length-1].push(c);else rows.push([c]);
+    });
+    head(k?'다음 뜻에 해당하는 영어 단어를 쓰시오.':'다음 영어 단어의 뜻을 쓰시오.',rows[0][0].h);
+    for(const r of rows){
+      const h=Math.max(...r.map(c=>c.h));need(h);
+      r.forEach((c,i)=>{
+        const x=M+i*(cw+gap),bx=x+70+c.qw+24;
+        T(c.n+'.',x,y+46,34,{b:1});c.ql.forEach((t,j)=>T(t,x+70,y+46+j*44,34));
+        if(showAns)c.al.forEach((t,j)=>T(t,bx+6,y+44+j*42,32,{c:RED,b:1}));
+        else if(c.first)T(c.first,bx+6,y+44,34);
+        L(bx,y+56+(c.al.length-1)*42,x+cw,y+56+(c.al.length-1)*42);
+      });
+      y+=h;
+    }
+  });
+  if(sets[2].length){
+    const items=sets[2].map(w=>{
+      const s=34,sp=width(' ',s)*1.4,full=W-2*M-70,bw=Math.min(full,Math.max(230,width(w.b.ans,s,1)+50));
+      const toks=[];
+      const pre=w.b.pre.split(/\s+/),post=w.b.post.split(/\s+/);
+      pre.slice(0,-1).filter(Boolean).forEach(t=>toks.push({t}));
+      toks.push({p:pre[pre.length-1],q:post[0],blank:1});
+      post.slice(1).filter(Boolean).forEach(t=>toks.push({t}));
+      if(basic)`(${w.ko})`.split(/\s+/).forEach(t=>toks.push({t,c:'#555'}));
+      let x=0,ln=0;const put=[];
+      toks.forEach(k=>{
+        const tw=k.blank?width(k.p,s)+bw+width(k.q,s):width(k.t,s);
+        if(x&&x+tw>full){x=0;ln++}
+        put.push({...k,x,ln});x+=tw+sp;
+      });
+      return{put,bw,w,s,h:(ln+1)*62+34,n:no++};
+    });
+    head('빈칸에 알맞은 말을 쓰시오.',items[0].h);
+    for(const it of items){
+      need(it.h);T(it.n+'.',M,y+46,34,{b:1});
+      for(const k of it.put){
+        const x=M+70+k.x,yy=y+46+k.ln*62;
+        if(!k.blank){T(k.t,x,yy,it.s,{c:k.c});continue}
+        const bx=x+width(k.p,it.s);if(k.p)T(k.p,x,yy,it.s);if(k.q)T(k.q,bx+it.bw+2,yy,it.s);
+        L(bx,yy+10,bx+it.bw,yy+10);
+        if(showAns)T(it.w.b.ans,bx+20,yy,it.s,{c:RED,b:1});else if(basic)T(it.w.b.ans[0],bx+12,yy,it.s);
+      }
+      y+=it.h;
+    }
+  }
+  if(!total)T('단어 목록을 넣으면 여기에 문제가 나와요.',M,y+80,36);
+  ps.forEach((p,i)=>{p.foot=(form?form+'형  ':'')+(i+1)+' / '+ps.length});
+  return ps;
+}
+function paint(cv,p){
+  const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);
+  for(const o of p.ops){
+    if(o.t!==undefined){c.font=font(o.s,o.b);c.fillStyle=o.c||INK;c.textAlign=o.r?'right':'left';c.fillText(o.t,o.x,o.y)}
+    else{c.strokeStyle=o.c;c.lineWidth=o.w;c.beginPath();c.moveTo(o.x1,o.y1);c.lineTo(o.x2,o.y2);c.stroke()}
+  }
+  c.font=font(26);c.fillStyle='#555';c.textAlign='center';c.fillText(p.foot,W/2,H-70);
+}
+function all(showAns){
+  const s=pick(parse($('words').value).list).sets;
+  if($('forms').value==='1')return build(s,'',showAns);
+  return[...build(s,'A',showAns),...build(s.map((x,i)=>shuffle(x,rng(seed+50+i))),'B',showAns)];
+}
+const fonts=()=>Promise.race([
+  Promise.all([400,700].map(w=>document.fonts.load(`${w} 34px "Noto Sans KR"`,$('words').value+$('title').value+$('range').value+'다음영어단어의뜻을쓰시오에해당하는를빈칸알맞은말이름날짜점수기본심화반정답지형넣으면여기문제가나와요./0123456789'))).catch(()=>{}),
+  new Promise(r=>setTimeout(r,4000))]);
+function show(){
+  page=Math.max(0,Math.min(page,pages.length-1));paint($('paper'),pages[page]);
+  $('pg').textContent=(page+1)+' / '+pages.length+'쪽';$('prev').disabled=!page;$('next').disabled=page>=pages.length-1;
+  $('vq').setAttribute('aria-pressed',!ans);$('va').setAttribute('aria-pressed',ans);
+}
+function draw(){
+  const r=parse($('words').value),n=r.list.length,ex=r.list.filter(w=>w.b).length,p=pick(r.list),w=[];
+  $('stat').textContent=`단어 ${n}개, 빈칸에 쓸 수 있는 예문 ${ex}개`;
+  if(r.bad.length)w.push(`${r.bad.slice(0,8).join(', ')}번째 줄은 단어와 뜻을 구분하지 못해 뺐어요.`);
+  if(r.dup.length)w.push(`중복이라 한 번만 넣었어요: ${r.dup.slice(0,8).join(', ')}`);
+  if(r.nos.length)w.push(`예문에서 단어를 못 찾았어요. 별표로 표시해 주세요: ${r.nos.slice(0,8).join(', ')}`);
+  if(n&&(num('n1')>n||num('n2')>n))w.push(`단어가 ${n}개라 유형별로 ${n}문항까지만 나와요.`);
+  if(num('n3')>ex)w.push(`예문이 ${ex}개라 빈칸은 ${ex}문항만 나와요.`);
+  if(p.reuse)w.push('단어가 모자라 같은 단어가 두 유형에 나와요. 다른 문제가 힌트가 될 수 있어요.');
+  $('warn').textContent=w.join('\n');
+  pages=all(ans);show();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({seed,v:Object.fromEntries(FIELDS.map(i=>[i,$(i).value]))}))}catch{}}
+function update(){clearTimeout(timer);timer=setTimeout(async()=>{save();draw();await fonts();draw()},180)}
+
+$('words').value=SAMPLE;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s){seed=s.seed||seed;FIELDS.forEach(i=>{if(typeof s.v?.[i]==='string')$(i).value=s.v[i]})}}catch{}
+$('f').addEventListener('submit',e=>e.preventDefault());
+$('f').addEventListener('input',update);
+const swap=t=>{old=$('words').value;$('words').value=t;$('undo').hidden=false;$('words').dispatchEvent(new Event('input',{bubbles:true}))};
+$('clear').onclick=()=>swap('');$('sample').onclick=()=>swap(SAMPLE);
+$('undo').onclick=()=>{swap(old);$('undo').hidden=true};
+$('mix').onclick=()=>{seed=Math.floor(Math.random()*1e9);page=0;update()};
+$('vq').onclick=()=>{ans=false;draw()};$('va').onclick=()=>{ans=true;draw()};
+$('prev').onclick=()=>{page--;show()};$('next').onclick=()=>{page++;show()};
+async function pdf(a){
+  if(busy)return;
+  if(!window.jspdf){$('msg').textContent='PDF 도구를 불러오지 못했어요. 새로고침한 뒤 다시 눌러 주세요.';return}
+  busy=true;$('msg').textContent='PDF를 만드는 중이에요…';
+  try{
+    await fonts();
+    const doc=new jspdf.jsPDF({unit:'mm',format:'a4',compress:true}),cv=document.createElement('canvas');cv.width=W;cv.height=H;
+    all(a).forEach((p,i)=>{if(i)doc.addPage();paint(cv,p);doc.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297)});
+    const name=[$('title').value,$('range').value].join(' ').replace(/[^0-9A-Za-z가-힣 _-]/g,'').trim().replace(/\s+/g,'_')||'단어시험';
+    doc.save(name+(a?'_정답지':'_시험지')+'.pdf');
+    $('msg').textContent='저장했어요. 다운로드 폴더를 확인하세요. 카카오톡에서 열었다면 크롬이나 사파리로 다시 열어 주세요.';
+  }catch(e){$('msg').textContent='저장하지 못했어요. 크롬이나 사파리에서 다시 시도해 주세요.'}
+  busy=false;
+}
+$('sq').onclick=()=>pdf(false);$('sa').onclick=()=>pdf(true);
+draw();fonts().then(draw);
+}
+</script>
+</body>
+</html>
